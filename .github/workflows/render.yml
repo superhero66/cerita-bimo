@@ -44,7 +44,7 @@ jobs:
           mkdir -p out
           START=$(date +%s)
           npx remotion render src/index.ts Film out/raw.mp4 \
-            --codec h264 --pixel-format yuv420p --crf 18 --concurrency 4 \
+            --codec h264 --pixel-format yuv420p --crf 18 --concurrency 2 \
             2>&1 | tee -a render.log
           END=$(date +%s)
           echo "render_seconds=$((END-START))" >> "$GITHUB_OUTPUT"
