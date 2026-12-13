@@ -33,7 +33,9 @@ jobs:
         run: |
           set -o pipefail
           npx remotion browser ensure 2>&1 | tee -a render.log
-          ffmpeg -version | head -1 | tee -a render.log
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi 2>&1 | tee -a render.log
+          ffmpeg -version 2>&1 | head -1 | tee -a render.log
+          ffprobe -version 2>&1 | head -1 | tee -a render.log
 
       - name: Render episode 3 v2
         id: render
