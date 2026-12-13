@@ -1,0 +1,87 @@
+name: render-episode-03-v2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-episode-03-v2
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee -a render.log
+
+      - name: Ensure Remotion browser + ffmpeg
+        run: |
+          set -o pipefail
+          npx remotion browser ensure 2>&1 | tee -a render.log
+          ffmpeg -version | head -1 | tee -a render.log
+
+      - name: Render episode 3 v2
+        id: render
+        run: |
+          set -o pipefail
+          mkdir -p out
+          START=$(date +%s)
+          npx remotion render src/index.ts Film out/raw.mp4 \
+            --codec h264 --pixel-format yuv420p --crf 18 --concurrency 4 \
+            2>&1 | tee -a render.log
+          END=$(date +%s)
+          echo "render_seconds=$((END-START))" >> "$GITHUB_OUTPUT"
+          echo "Render seconds: $((END-START))" | tee -a render.log
+          # Mux audio final yang sama persis dengan render lokal, trim 60.000 dtk
+          ffmpeg -y -i out/raw.mp4 -i assets/final-audio.m4a \
+            -map 0:v -map 1:a -c copy -t 60 -movflags +faststart \
+            out/episode-03-v2-github.mp4 2>&1 | tee -a render.log
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_type,codec_name,width,height,avg_frame_rate \
+            -of default=nw=1 out/episode-03-v2-github.mp4 | tee -a render.log
+          ls -la out/ | tee -a render.log
+
+      - name: Push result to render-output branch
+        if: success()
+        env:
+          RENDER_SECONDS: ${{ steps.render.outputs.render_seconds }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan render-output-tmp
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          mkdir -p result
+          cp out/episode-03-v2-github.mp4 result/
+          cp render.log result/render.log
+          echo "render_seconds=${RENDER_SECONDS}" > result/render-info.txt
+          git add -f result/episode-03-v2-github.mp4 result/render.log result/render-info.txt
+          git commit -m "render episode-03-v2 (${RENDER_SECONDS}s) [skip ci]"
+          git push -f origin HEAD:render-output
+
+      - name: Push failure log to render-output branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan render-output-tmp || true
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          mkdir -p result
+          cp render.log result/render-failed.log 2>/dev/null || echo "no log" > result/render-failed.log
+          git add -f result/render-failed.log
+          git commit -m "render FAILED log [skip ci]" || true
+          git push -f origin HEAD:render-output || true
